@@ -6,7 +6,11 @@ export type PotentialType =
   | 'N'
   | 'PE'
   | 'DC_POS'
-  | 'DC_NEG';
+  | 'DC_NEG'
+  | 'CAP_L1'
+  | 'CAP_L2'
+  | 'CAP_L3'
+  | 'CAP_N';
 
 export type WireType = 
   | 'phase' 
@@ -91,6 +95,8 @@ export interface CircuitComponent {
     latching?: boolean; // For emergency pushbuttons (false = sin retención, true = con retención)
     protectionType?: 'mag' | 'mag_thermal'; // For motor breakers (mag = magnetic, mag_thermal = thermal-magnetic)
     direction?: 'CW' | 'CCW'; // For motors (CW = clockwise, CCW = counter-clockwise)
+    motorConnection?: 'star' | 'delta'; // For motor_3p_star_delta
+    motorSpeed?: 'low' | 'high'; // For 2-speed or star-delta motor animation speed
     position?: number; // For multi-position rotary switches (e.g. 0, 1, 2 for switch_I_0_II)
     switchStep?: number; // Cycle step: 0 -> 1 -> 2 -> 3
     poles?: number;

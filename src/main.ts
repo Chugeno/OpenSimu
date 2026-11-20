@@ -1397,17 +1397,29 @@ function renderMobileComponents(catId: ComponentCategory) {
   }
 
   defs.forEach((def) => {
+    if (def.dividerBefore && mobileComponentsView.children.length > 0) {
+      const divider = document.createElement('div');
+      divider.style.gridColumn = '1 / -1';
+      divider.style.height = '1px';
+      divider.style.background = 'var(--border, rgba(148,163,184,0.25))';
+      divider.style.margin = '4px 0';
+      mobileComponentsView.appendChild(divider);
+    }
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'mobile-component-card';
-    const localizedName = t(def.type) || def.name;
+    const localizedName = t(`comp.${def.type}`, undefined, def.name);
     const svgIcon = COMPONENT_ICONS[def.type] || '⚡';
 
     card.innerHTML = `
       <div class="mobile-comp-icon">${svgIcon}</div>
-      <div class="mobile-comp-name">${localizedName}</div>
-      <span class="mobile-comp-tag">${def.defaultTag || ''}</span>
+      <div class="mobile-comp-name"></div>
+      <span class="mobile-comp-tag"></span>
     `;
+    const nameEl = card.querySelector('.mobile-comp-name');
+    if (nameEl) nameEl.textContent = localizedName;
+    const tagEl = card.querySelector('.mobile-comp-tag');
+    if (tagEl) tagEl.textContent = def.defaultTag || '';
 
     card.onclick = () => {
       // Inserción directa en el centro visible para pantalla táctil / móvil
@@ -1636,6 +1648,8 @@ if (btnSave) {
       created: new Date().toISOString(),
       components: canvasView.components,
       wires: canvasView.wires,
+      manualNodes: canvasView.manualNodes,
+      suppressedNodes: canvasView.suppressedNodes,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1737,6 +1751,7 @@ fileInput.onchange = (e) => {
         canvasView.clearCircuit();
         canvasView.components = result.components;
         canvasView.wires = result.wires;
+        canvasView.invalidateJunctionCache();
         canvasView.render();
         canvasView.resetZoom();
       } else {
@@ -1745,12 +1760,19 @@ fileInput.onchange = (e) => {
           canvasView.clearCircuit();
           canvasView.components = data.components;
           canvasView.wires = data.wires;
+          if (Array.isArray(data.manualNodes)) {
+            canvasView.manualNodes = data.manualNodes;
+          }
+          if (Array.isArray(data.suppressedNodes)) {
+            canvasView.suppressedNodes = data.suppressedNodes;
+          }
           for (const c of canvasView.components) {
             updateComponentTerminals(c);
             if (c.type === 'pilot_light' && c.state) {
               c.state.color = SymbolRenderer.normalizePilotLightColor(c.state.color);
             }
           }
+          canvasView.invalidateJunctionCache();
           canvasView.render();
           canvasView.resetZoom();
         } else {

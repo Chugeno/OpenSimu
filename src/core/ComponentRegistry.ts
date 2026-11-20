@@ -409,6 +409,7 @@ export const COMPONENT_DEFINITIONS: Record<string, ComponentDefinition> = {
     width: 40,
     height: 80,
     manualAction: 'toggle',
+    dividerBefore: true,
     terminals: [
       { id: '1', name: '1', relX: 0, relY: 0 },
       { id: '2', name: '2', relX: 0, relY: 80 },
@@ -884,16 +885,16 @@ export const COMPONENT_DEFINITIONS: Record<string, ComponentDefinition> = {
   contact_no_nc: {
     type: 'contact_no_nc',
     category: 'contacts',
-    name: 'Contacto Doble (NA + NC)',
+    name: 'Contacto Doble (NC 11-12 / NA 23-24)',
     defaultTag: '-K',
     width: 60,
     height: 80,
     manualAction: 'none',
     terminals: [
-      { id: '13', name: '13', relX: 0, relY: 0 },
-      { id: '14', name: '14', relX: 0, relY: 80 },
-      { id: '21', name: '21', relX: 40, relY: 0 },
-      { id: '22', name: '22', relX: 40, relY: 80 },
+      { id: '11', name: '11', relX: 0, relY: 0 },
+      { id: '12', name: '12', relX: 0, relY: 80 },
+      { id: '23', name: '23', relX: 40, relY: 0 },
+      { id: '24', name: '24', relX: 40, relY: 80 },
     ],
   },
   contact_changeover: {
@@ -1189,6 +1190,53 @@ export const COMPONENT_DEFINITIONS: Record<string, ComponentDefinition> = {
       { id: 'V2', name: 'V2', relX: 40, relY: 120 },
     ],
   },
+  motor_1p_3w: {
+    type: 'motor_1p_3w',
+    category: 'motors',
+    name: 'Motor Monofásico 3 Hilos (U1-C1-Z1-PE)',
+    defaultTag: '-M',
+    width: 140,
+    height: 100,
+    manualAction: 'none',
+    terminals: [
+      { id: 'U1', name: 'U1', relX: 0, relY: 0 },
+      { id: 'C1', name: 'C1', relX: 40, relY: 0 },
+      { id: 'Z1', name: 'Z1', relX: 80, relY: 0 },
+      { id: 'PE', name: 'PE', relX: 120, relY: 0 },
+    ],
+  },
+  motor_1p_6w: {
+    type: 'motor_1p_6w',
+    category: 'motors',
+    name: 'Motor Monofásico 6 Hilos 2 Velocidades (U1-C1-Z1 / U2-C2-Z2)',
+    defaultTag: '-M',
+    width: 140,
+    height: 120,
+    manualAction: 'none',
+    terminals: [
+      { id: 'U1', name: 'U1', relX: 0, relY: 0 },
+      { id: 'C1', name: 'C1', relX: 40, relY: 0 },
+      { id: 'Z1', name: 'Z1', relX: 80, relY: 0 },
+      { id: 'PE', name: 'PE', relX: 120, relY: 0 },
+      { id: 'U2', name: 'U2', relX: 0, relY: 120 },
+      { id: 'C2', name: 'C2', relX: 40, relY: 120 },
+      { id: 'Z2', name: 'Z2', relX: 80, relY: 120 },
+    ],
+  },
+  capacitor: {
+    type: 'capacitor',
+    category: 'motors',
+    name: 'Capacitor / Condensador de Marcha (-C)',
+    defaultTag: '-C',
+    width: 40,
+    height: 80,
+    manualAction: 'none',
+    dividerBefore: true,
+    terminals: [
+      { id: '1', name: '1', relX: 0, relY: 0 },
+      { id: '2', name: '2', relX: 0, relY: 80 },
+    ],
+  },
 
   // ANOTACIONES Y SÍMBOLOS SVG EXTERNOS (MUESTRARIO)
   text_label: {
@@ -1252,20 +1300,20 @@ export function getComponentBounds(comp: CircuitComponent): Rect {
   }
 
   const def = COMPONENT_DEFINITIONS[comp.type];
-  const terminals = comp.terminals && comp.terminals.length > 0
-    ? comp.terminals
-    : (def?.terminals || []);
+  const baseTerminals = def?.terminals && def.terminals.length > 0
+    ? def.terminals
+    : (comp.terminals || []);
 
   let minTX = 0;
   let maxTX = 0;
   let minTY = 0;
   let maxTY = 0;
 
-  if (terminals.length > 0) {
-    minTX = Math.min(...terminals.map((t) => t.relX));
-    maxTX = Math.max(...terminals.map((t) => t.relX));
-    minTY = Math.min(...terminals.map((t) => t.relY));
-    maxTY = Math.max(...terminals.map((t) => t.relY));
+  if (baseTerminals.length > 0) {
+    minTX = Math.min(...baseTerminals.map((t) => t.relX));
+    maxTX = Math.max(...baseTerminals.map((t) => t.relX));
+    minTY = Math.min(...baseTerminals.map((t) => t.relY));
+    maxTY = Math.max(...baseTerminals.map((t) => t.relY));
     if (def?.height) {
       maxTY = Math.max(maxTY, def.height);
     }
@@ -1304,25 +1352,39 @@ export function getComponentBounds(comp: CircuitComponent): Rect {
   const tagExtra = Math.max(0, (comp.tag?.length || 0) - 3) * 7;
   padLeft += tagExtra;
 
-  // Ajuste simétrico para componentes rotados a 90° o 270° (horizontales)
-  const isHorizontal = comp.rotation === 90 || comp.rotation === 270;
-  if (isHorizontal) {
-    padTop = Math.max(padTop, 20);
-    padBottom = Math.max(padBottom, 20);
-    padLeft = Math.max(padLeft, 20);
-    padRight = Math.max(padRight, 20);
+  const localLeft = minTX - padLeft;
+  const localRight = maxTX + padRight;
+  const localTop = minTY - padTop;
+  const localBottom = maxTY + padBottom;
+
+  const rot = comp.rotation || 0;
+  const mH = Boolean(comp.mirrorH);
+  const mV = Boolean(comp.mirrorV);
+
+  if (rot === 0 && !mH && !mV) {
+    return {
+      x: comp.x + localLeft,
+      y: comp.y + localTop,
+      width: Math.max(36, localRight - localLeft),
+      height: Math.max(36, localBottom - localTop),
+    };
   }
 
-  const relX = minTX - padLeft;
-  const relY = minTY - padTop;
-  const width = Math.max(36, (maxTX - minTX) + padLeft + padRight);
-  const height = Math.max(36, (maxTY - minTY) + padTop + padBottom);
+  const p0 = transformLocalPoint({ x: localLeft, y: localTop }, rot, mH, mV);
+  const p1 = transformLocalPoint({ x: localRight, y: localTop }, rot, mH, mV);
+  const p2 = transformLocalPoint({ x: localRight, y: localBottom }, rot, mH, mV);
+  const p3 = transformLocalPoint({ x: localLeft, y: localBottom }, rot, mH, mV);
+
+  const rMinX = Math.min(p0.x, p1.x, p2.x, p3.x);
+  const rMaxX = Math.max(p0.x, p1.x, p2.x, p3.x);
+  const rMinY = Math.min(p0.y, p1.y, p2.y, p3.y);
+  const rMaxY = Math.max(p0.y, p1.y, p2.y, p3.y);
 
   return {
-    x: comp.x + relX,
-    y: comp.y + relY,
-    width,
-    height,
+    x: comp.x + rMinX,
+    y: comp.y + rMinY,
+    width: Math.max(36, rMaxX - rMinX),
+    height: Math.max(36, rMaxY - rMinY),
   };
 }
 

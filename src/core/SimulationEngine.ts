@@ -39,8 +39,12 @@ export class SimulationEngine {
       }
       if (comp.type === 'coil' || comp.type === 'pilot_light') {
         comp.state.energized = activeCoils.has(comp.tag);
-      } else if (comp.type === 'transformer' || comp.type === 'transformer_III') {
+      } else if (comp.type === 'transformer' || comp.type === 'transformer_III' || comp.type === 'capacitor') {
         comp.state.energized = false;
+      } else if (comp.type.startsWith('motor_')) {
+        comp.state.energized = false;
+        comp.state.motorConnection = undefined;
+        comp.state.motorSpeed = undefined;
       }
     }
     for (const w of wires) {
@@ -81,7 +85,7 @@ export class SimulationEngine {
                   // Conflicting potentials = short circuit!
                   if (
                     (cluster.potential.startsWith('L') && (srcPot === 'N' || srcPot === 'PE' || (srcPot.startsWith('L') && srcPot !== cluster.potential))) ||
-                    (cluster.potential === 'N' && srcPot.startsWith('L')) ||
+                    ((cluster.potential === 'N' || cluster.potential === 'PE') && srcPot.startsWith('L')) ||
                     (cluster.potential === 'DC_POS' && srcPot === 'DC_NEG') ||
                     (cluster.potential === 'DC_NEG' && srcPot === 'DC_POS')
                   ) {
@@ -254,6 +258,29 @@ export class SimulationEngine {
         }
       }
 
+      // 2c. Evaluate capacitors (-C): propagate phase-shifted potential (CAP_L1/L2/L3/N)
+      for (const comp of components) {
+        if (comp.type === 'capacitor' && comp.terminals.length >= 2) {
+          const t1 = comp.terminals[0];
+          const t2 = comp.terminals[1];
+          const c1 = this.findClusterForPoint(clusters, { x: comp.x + t1.relX, y: comp.y + t1.relY });
+          const c2 = this.findClusterForPoint(clusters, { x: comp.x + t2.relX, y: comp.y + t2.relY });
+          if (c1 && c2 && c1 !== c2) {
+            const capFrom1 = this.toCapPotential(c1.potential);
+            const capFrom2 = this.toCapPotential(c2.potential);
+            if (capFrom1 !== 'NONE' && c2.potential === 'NONE') {
+              c2.potential = capFrom1;
+              comp.state.energized = true;
+            } else if (capFrom2 !== 'NONE' && c1.potential === 'NONE') {
+              c1.potential = capFrom2;
+              comp.state.energized = true;
+            } else if (c1.potential !== 'NONE' && c2.potential !== 'NONE' && c1.potential !== c2.potential) {
+              comp.state.energized = true;
+            }
+          }
+        }
+      }
+
       // 3. Assign potentials to terminals and wire segments
       for (const comp of components) {
         for (const t of comp.terminals) {
@@ -318,8 +345,10 @@ export class SimulationEngine {
               activeCoils.add(comp.tag);
               coilStateChanged = true;
             } else if (!hasPotentialDiff && wasActive) {
-              activeCoils.delete(comp.tag);
-              coilStateChanged = true;
+              if (!this.hasOtherEnergizedCoilWithSameTag(components, comp)) {
+                activeCoils.delete(comp.tag);
+                coilStateChanged = true;
+              }
             }
           }
         } else if (
@@ -530,60 +559,87 @@ export class SimulationEngine {
           const tU2 = comp.terminals.find((t) => t.id === 'U2');
           const tV2 = comp.terminals.find((t) => t.id === 'V2');
 
-          if (tU1 && tV1 && tW1) {
-            const pU = tU1.potential;
-            const pV = tV1.potential;
-            const pW = tW1.potential;
+          if (tU1 && tV1 && tW1 && tW2 && tU2 && tV2) {
+            const pU1 = tU1.potential;
+            const pV1 = tV1.potential;
+            const pW1 = tW1.potential;
+            const pW2 = tW2.potential;
+            const pU2 = tU2.potential;
+            const pV2 = tV2.potential;
+
             const has3PhasesTop =
-              pU.startsWith('L') &&
-              pV.startsWith('L') &&
-              pW.startsWith('L') &&
-              pU !== pV &&
-              pV !== pW &&
-              pU !== pW;
+              this.isDirectPhase(pU1) &&
+              this.isDirectPhase(pV1) &&
+              this.isDirectPhase(pW1) &&
+              pU1 !== pV1 &&
+              pV1 !== pW1 &&
+              pU1 !== pW1;
 
-            const clusterW2 = tW2 ? this.findClusterForPoint(clusters, { x: comp.x + tW2.relX, y: comp.y + tW2.relY }) : null;
-            const clusterU2 = tU2 ? this.findClusterForPoint(clusters, { x: comp.x + tU2.relX, y: comp.y + tU2.relY }) : null;
-            const clusterV2 = tV2 ? this.findClusterForPoint(clusters, { x: comp.x + tV2.relX, y: comp.y + tV2.relY }) : null;
+            const has3PhasesBottom =
+              this.isDirectPhase(pW2) &&
+              this.isDirectPhase(pU2) &&
+              this.isDirectPhase(pV2) &&
+              pW2 !== pU2 &&
+              pU2 !== pV2 &&
+              pW2 !== pV2;
 
-            const isStar = Boolean(clusterW2 && clusterU2 && clusterV2 && clusterW2 === clusterU2 && clusterU2 === clusterV2);
-            const isDelta = Boolean(
-              tW2?.potential.startsWith('L') &&
-              tU2?.potential.startsWith('L') &&
-              tV2?.potential.startsWith('L') &&
-              tW2.potential !== tU1.potential &&
-              tU2.potential !== tV1.potential &&
-              tV2.potential !== tW1.potential
-            );
+            const clusterU1 = this.findClusterForPoint(clusters, { x: comp.x + tU1.relX, y: comp.y + tU1.relY });
+            const clusterV1 = this.findClusterForPoint(clusters, { x: comp.x + tV1.relX, y: comp.y + tV1.relY });
+            const clusterW1 = this.findClusterForPoint(clusters, { x: comp.x + tW1.relX, y: comp.y + tW1.relY });
+            const clusterW2 = this.findClusterForPoint(clusters, { x: comp.x + tW2.relX, y: comp.y + tW2.relY });
+            const clusterU2 = this.findClusterForPoint(clusters, { x: comp.x + tU2.relX, y: comp.y + tU2.relY });
+            const clusterV2 = this.findClusterForPoint(clusters, { x: comp.x + tV2.relX, y: comp.y + tV2.relY });
 
-            const isEnergized = has3PhasesTop && (isStar || isDelta);
+            const isStarBottom =
+              has3PhasesTop &&
+              Boolean(
+                clusterW2 &&
+                clusterU2 &&
+                clusterV2 &&
+                clusterW2 === clusterU2 &&
+                clusterU2 === clusterV2 &&
+                (clusterW2.potential === 'NONE' || clusterW2.potential === 'N')
+              );
+
+            const isStarTop =
+              has3PhasesBottom &&
+              Boolean(
+                clusterU1 &&
+                clusterV1 &&
+                clusterW1 &&
+                clusterU1 === clusterV1 &&
+                clusterV1 === clusterW1 &&
+                (clusterU1.potential === 'NONE' || clusterU1.potential === 'N')
+              );
+
+            const isStar = isStarBottom || isStarTop;
+            const isDelta =
+              has3PhasesTop &&
+              has3PhasesBottom &&
+              pU1 !== pU2 &&
+              pV1 !== pV2 &&
+              pW1 !== pW2;
+
+            const isEnergized = isStar || isDelta;
             comp.state.energized = isEnergized;
+            comp.state.motorConnection = isDelta ? 'delta' : isStar ? 'star' : undefined;
+            comp.state.motorSpeed = isDelta ? 'high' : isStar ? 'low' : undefined;
 
             if (isEnergized) {
-              if (
-                (pU === 'L1' && pV === 'L2' && pW === 'L3') ||
-                (pU === 'L2' && pV === 'L3' && pW === 'L1') ||
-                (pU === 'L3' && pV === 'L1' && pW === 'L2')
-              ) {
-                comp.state.direction = 'CW';
-              } else {
-                comp.state.direction = 'CCW';
-              }
+              const pA = isStarTop ? pU2 : pU1;
+              const pB = isStarTop ? pV2 : pV1;
+              const pC = isStarTop ? pW2 : pW1;
+              comp.state.direction = this.get3PhaseDirection(pA, pB, pC);
             }
           }
         } else if (comp.type === 'motor_1p') {
           const tU1 = comp.terminals.find((t) => t.id === 'U1');
           const tV1 = comp.terminals.find((t) => t.id === 'V1');
           if (tU1 && tV1) {
-            const hasPotentialDiff =
-              (tU1.potential.startsWith('L') && tV1.potential === 'N') ||
-              (tU1.potential === 'N' && tV1.potential.startsWith('L')) ||
-              (tU1.potential === 'DC_POS' && tV1.potential === 'DC_NEG') ||
-              (tU1.potential === 'DC_NEG' && tV1.potential === 'DC_POS');
-
-            comp.state.energized = hasPotentialDiff;
-            if (hasPotentialDiff) {
-              comp.state.direction = 'CW';
+            const dir = this.evalSinglePhasePairDirection(tU1.potential, tV1.potential);
+            comp.state.energized = dir !== null;
+            if (dir) {
+              comp.state.direction = dir;
             }
           }
         } else if (comp.type === 'motor_1p_4w') {
@@ -593,20 +649,54 @@ export class SimulationEngine {
           const tV2 = comp.terminals.find((t) => t.id === 'V2');
 
           if (tU1 && tU2 && tV1 && tV2) {
-            const hasDiffMain =
-              (tU1.potential.startsWith('L') && tU2.potential === 'N') ||
-              (tU1.potential === 'N' && tU2.potential.startsWith('L'));
-            const hasDiffAux =
-              (tV1.potential.startsWith('L') && tV2.potential === 'N') ||
-              (tV1.potential === 'N' && tV2.potential.startsWith('L'));
+            // Soportar tanto bobinados verticales (U1-U2 y V1-V2) como horizontales (U1-V1 y U2-V2)
+            const vertMain = this.evalSinglePhasePairDirection(tU1.potential, tU2.potential);
+            const vertAux = this.evalSinglePhasePairDirection(tV1.potential, tV2.potential);
+            const horizMain = this.evalSinglePhasePairDirection(tU1.potential, tV1.potential);
+            const horizAux = this.evalSinglePhasePairDirection(tU2.potential, tV2.potential);
 
-            const isEnergized = hasDiffMain && hasDiffAux;
-            comp.state.energized = isEnergized;
-
-            if (isEnergized) {
-              const mainL = tU1.potential.startsWith('L');
-              const auxL = tV1.potential.startsWith('L');
-              comp.state.direction = mainL === auxL ? 'CW' : 'CCW';
+            if (vertMain && vertAux) {
+              comp.state.energized = true;
+              comp.state.direction = vertMain === vertAux ? 'CW' : 'CCW';
+            } else if (horizMain && horizAux) {
+              comp.state.energized = true;
+              comp.state.direction = horizMain === horizAux ? 'CW' : 'CCW';
+            } else {
+              comp.state.energized = false;
+            }
+          }
+        } else if (comp.type === 'motor_1p_3w') {
+          const tU1 = comp.terminals.find((t) => t.id === 'U1');
+          const tC1 = comp.terminals.find((t) => t.id === 'C1');
+          const tZ1 = comp.terminals.find((t) => t.id === 'Z1');
+          if (tU1 && tC1 && tZ1) {
+            const dir = this.eval3WireCapacitorGroup(tU1.potential, tC1.potential, tZ1.potential);
+            comp.state.energized = dir !== null;
+            if (dir) {
+              comp.state.direction = dir;
+            }
+          }
+        } else if (comp.type === 'motor_1p_6w') {
+          const tU1 = comp.terminals.find((t) => t.id === 'U1');
+          const tC1 = comp.terminals.find((t) => t.id === 'C1');
+          const tZ1 = comp.terminals.find((t) => t.id === 'Z1');
+          const tU2 = comp.terminals.find((t) => t.id === 'U2');
+          const tC2 = comp.terminals.find((t) => t.id === 'C2');
+          const tZ2 = comp.terminals.find((t) => t.id === 'Z2');
+          if (tU1 && tC1 && tZ1 && tU2 && tC2 && tZ2) {
+            const dirLow = this.eval3WireCapacitorGroup(tU1.potential, tC1.potential, tZ1.potential);
+            const dirHigh = this.eval3WireCapacitorGroup(tU2.potential, tC2.potential, tZ2.potential);
+            if (dirHigh) {
+              comp.state.energized = true;
+              comp.state.direction = dirHigh;
+              comp.state.motorSpeed = 'high';
+            } else if (dirLow) {
+              comp.state.energized = true;
+              comp.state.direction = dirLow;
+              comp.state.motorSpeed = 'low';
+            } else {
+              comp.state.energized = false;
+              comp.state.motorSpeed = undefined;
             }
           }
         }
@@ -739,6 +829,7 @@ export class SimulationEngine {
       for (const t of comp.terminals) {
         const pt = { x: comp.x + t.relX, y: comp.y + t.relY };
         const kPt = key(pt);
+        find(kPt);
         // Connect to any wire point or segment passing through this terminal
         for (const w of wires) {
           for (let s = 0; s < w.points.length - 1; s++) {
@@ -960,18 +1051,18 @@ export class SimulationEngine {
           union(key(p1), key(p2));
         }
       } else if (comp.type === 'contact_no_nc') {
-        // 0-1 NA, 2-3 NC
+        // Polo 1 (izq, 0-1): NC (11-12), Polo 2 (der, 2-3): NA (23-24)
         const isActuated = isCoilActive || Boolean(comp.state.pressed);
         comp.state.energized = isCoilActive;
-        const naClosed = isActuated;
         const ncClosed = !isActuated;
-        if (naClosed && comp.terminals.length >= 2) {
+        const naClosed = isActuated;
+        if (ncClosed && comp.terminals.length >= 2) {
           union(
             key({ x: comp.x + comp.terminals[0].relX, y: comp.y + comp.terminals[0].relY }),
             key({ x: comp.x + comp.terminals[1].relX, y: comp.y + comp.terminals[1].relY })
           );
         }
-        if (ncClosed && comp.terminals.length >= 4) {
+        if (naClosed && comp.terminals.length >= 4) {
           union(
             key({ x: comp.x + comp.terminals[2].relX, y: comp.y + comp.terminals[2].relY }),
             key({ x: comp.x + comp.terminals[3].relX, y: comp.y + comp.terminals[3].relY })
@@ -1092,5 +1183,88 @@ export class SimulationEngine {
 
   private static findClusterForPoint(clusters: ElectricalNode[], pt: Point): ElectricalNode | undefined {
     return clusters.find((c) => c.points.some((p) => Grid.pointsEqual(p, pt, 3)));
+  }
+
+  private static isDirectPhase(p?: PotentialType): boolean {
+    return p === 'L1' || p === 'L2' || p === 'L3';
+  }
+
+  private static toCapPotential(p: PotentialType): PotentialType {
+    if (p === 'L1') return 'CAP_L1';
+    if (p === 'L2') return 'CAP_L2';
+    if (p === 'L3') return 'CAP_L3';
+    if (p === 'N') return 'CAP_N';
+    return 'NONE';
+  }
+
+  private static hasOtherEnergizedCoilWithSameTag(
+    components: CircuitComponent[],
+    comp: CircuitComponent
+  ): boolean {
+    return components.some(
+      (c) =>
+        c !== comp &&
+        c.tag === comp.tag &&
+        (c.type === 'coil' ||
+          c.type === 'connection_timer' ||
+          c.type === 'disconnection_timer' ||
+          c.type === 'disconnect_connection_timer' ||
+          c.type === 'step_relay' ||
+          c.type === 'bistable_coil') &&
+        Boolean(c.state.energized)
+    );
+  }
+
+  private static get3PhaseDirection(pU: PotentialType, pV: PotentialType, pW: PotentialType): 'CW' | 'CCW' {
+    if (
+      (pU === 'L1' && pV === 'L2' && pW === 'L3') ||
+      (pU === 'L2' && pV === 'L3' && pW === 'L1') ||
+      (pU === 'L3' && pV === 'L1' && pW === 'L2')
+    ) {
+      return 'CW';
+    }
+    return 'CCW';
+  }
+
+  private static evalSinglePhasePairDirection(pA: PotentialType, pB: PotentialType): 'CW' | 'CCW' | null {
+    const aIsPhase = this.isDirectPhase(pA);
+    const bIsPhase = this.isDirectPhase(pB);
+    if (aIsPhase && pB === 'N') return 'CW';
+    if (pA === 'N' && bIsPhase) return 'CCW';
+    if (pA === 'DC_POS' && pB === 'DC_NEG') return 'CW';
+    if (pA === 'DC_NEG' && pB === 'DC_POS') return 'CCW';
+    if (aIsPhase && bIsPhase && pA !== pB) {
+      if (
+        (pA === 'L1' && pB === 'L2') ||
+        (pA === 'L2' && pB === 'L3') ||
+        (pA === 'L3' && pB === 'L1')
+      ) {
+        return 'CW';
+      }
+      return 'CCW';
+    }
+    if (aIsPhase && pB === `CAP_${pA}`) return 'CW';
+    if (bIsPhase && pA === `CAP_${pB}`) return 'CCW';
+    if (pA === 'N' && pB === 'CAP_N') return 'CW';
+    if (pA === 'CAP_N' && pB === 'N') return 'CCW';
+    return null;
+  }
+
+  private static eval3WireCapacitorGroup(
+    pU: PotentialType,
+    pC: PotentialType,
+    pZ: PotentialType
+  ): 'CW' | 'CCW' | null {
+    // El común está fijado estrictamente en el borne central (C1 / C2)
+    if (pC === 'N') {
+      if (this.isDirectPhase(pU) && pZ === `CAP_${pU}`) return 'CW';
+      if (this.isDirectPhase(pZ) && pU === `CAP_${pZ}`) return 'CCW';
+    } else if (this.isDirectPhase(pC)) {
+      if (pU === 'N' && pZ === 'CAP_N') return 'CW';
+      if (pZ === 'N' && pU === 'CAP_N') return 'CCW';
+      if (this.isDirectPhase(pU) && pU !== pC && pZ === `CAP_${pU}`) return 'CW';
+      if (this.isDirectPhase(pZ) && pZ !== pC && pU === `CAP_${pZ}`) return 'CCW';
+    }
+    return null;
   }
 }

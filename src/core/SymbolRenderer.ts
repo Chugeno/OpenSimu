@@ -590,8 +590,7 @@ export class SymbolRenderer {
       }
 
 
-      case 'inductive_detector_no':
-      case 'inductive_detector_nc': {
+      case 'inductive_detector_no': {
         const isActuated = Boolean(comp.state.pressed || comp.state.closed || comp.state.energized);
         const stateIdx = isActuated ? 1 : 0;
         const svgPath = `/symbols/${comp.type}/${stateIdx}.svg`;
@@ -602,6 +601,23 @@ export class SymbolRenderer {
           svgPath,
           { minX: 0, minY: 0, width: 52, height: 80 },
           () => this.renderSwitchNO(ctx, comp, isSimulation),
+          isActuated
+        );
+        break;
+      }
+
+      case 'inductive_detector_nc': {
+        const isClosed = comp.state.closed !== false && !comp.state.pressed && !comp.state.energized;
+        const isActuated = !isClosed;
+        const stateIdx = isActuated ? 1 : 0;
+        const svgPath = `/symbols/${comp.type}/${stateIdx}.svg`;
+        this.renderSvgWithFallback(
+          ctx,
+          comp,
+          isSimulation,
+          svgPath,
+          { minX: 0, minY: 0, width: 52, height: 80 },
+          () => this.renderSwitchNC(ctx, comp, isSimulation),
           isActuated
         );
         break;
@@ -643,8 +659,26 @@ export class SymbolRenderer {
       case 'motor_3p_star_delta':
       case 'motor_1p':
       case 'motor_1p_4w':
+      case 'motor_1p_3w':
+      case 'motor_1p_6w':
         this.renderMotor(ctx, comp, isSimulation);
         break;
+
+      case 'capacitor': {
+        const isEnergized = Boolean(comp.state.energized);
+        const stateIdx = isSimulation && isEnergized ? 1 : 0;
+        const svgPath = `/symbols/capacitor/${stateIdx}.svg`;
+        this.renderSvgWithFallback(
+          ctx,
+          comp,
+          isSimulation,
+          svgPath,
+          { minX: 0, minY: 0, width: 80, height: 80 },
+          () => this.renderCapacitor(ctx, comp, isSimulation),
+          isEnergized
+        );
+        break;
+      }
 
       case 'text_label':
         this.renderTextLabel(ctx, comp);
@@ -1050,7 +1084,7 @@ export class SymbolRenderer {
     const isActuated = Boolean(comp.state.energized || comp.state.pressed);
     const strokeColor = Boolean(isSim && isActuated) ? '#ef4444' : '#1e293b';
 
-    // Pole 1: NO (13-14) at X = 0
+    // Pole 1 (Left): NC (11-12) at X = 0
     ctx.fillStyle = strokeColor;
     ctx.beginPath();
     ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
@@ -1061,11 +1095,12 @@ export class SymbolRenderer {
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(0, 20);
+    ctx.lineTo(10, 20); // Fixed contact bar extending to the right
     ctx.moveTo(0, 42);
     ctx.lineTo(0, 60);
     ctx.stroke();
 
-    // Pole 2: NC (21-22) at X = 40
+    // Pole 2 (Right): NO (23-24) at X = 40
     ctx.fillStyle = strokeColor;
     ctx.beginPath();
     ctx.arc(40, 0, 2.5, 0, Math.PI * 2);
@@ -1076,14 +1111,13 @@ export class SymbolRenderer {
     ctx.beginPath();
     ctx.moveTo(40, 0);
     ctx.lineTo(40, 20);
-    ctx.lineTo(50, 20); // Fixed contact bar extending to the right
     ctx.moveTo(40, 42);
     ctx.lineTo(40, 60);
     ctx.stroke();
 
     // Mechanical link touching both blades at Y = 32
-    const blade1X = isActuated ? 0 : -5;
-    const blade2X = isActuated ? 48 : 43.1;
+    const blade1X = isActuated ? 8 : 3.1;
+    const blade2X = isActuated ? 40 : 35;
     const isThermal = comp.type === 'thermal_contact_no_nc';
     const leftLinkX = isThermal ? blade1X - 8 : blade1X;
 
@@ -1102,27 +1136,27 @@ export class SymbolRenderer {
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 1.8;
 
-    // Pole 1 blade (hinged at (0, 42))
-    ctx.beginPath();
-    if (isActuated) {
-      ctx.moveTo(0, 42);
-      ctx.lineTo(0, 20);
-    } else {
-      ctx.moveTo(0, 42);
-      ctx.lineTo(-10, 22);
-    }
-    ctx.stroke();
-
-    // Pole 2 blade (hinged at (40, 42))
+    // Pole 1 blade (NC hinged at (0, 42))
     ctx.beginPath();
     if (!isActuated) {
       // Reposo (Cerrado): sube hacia arriba-derecha cruzando la barra
-      ctx.moveTo(40, 42);
-      ctx.lineTo(48, 16);
+      ctx.moveTo(0, 42);
+      ctx.lineTo(8, 16);
     } else {
       // Accionado (Abierto): abre hacia la derecha separándose de la barra
+      ctx.moveTo(0, 42);
+      ctx.lineTo(16, 22);
+    }
+    ctx.stroke();
+
+    // Pole 2 blade (NO hinged at (40, 42))
+    ctx.beginPath();
+    if (isActuated) {
       ctx.moveTo(40, 42);
-      ctx.lineTo(56, 22);
+      ctx.lineTo(40, 20);
+    } else {
+      ctx.moveTo(40, 42);
+      ctx.lineTo(30, 22);
     }
     ctx.stroke();
 
@@ -1986,17 +2020,46 @@ export class SymbolRenderer {
     }
   }
 
+  private static renderCapacitor(ctx: CanvasRenderingContext2D, comp: CircuitComponent, isSim: boolean) {
+    const isEnergized = isSim && Boolean(comp.state.energized);
+    const strokeColor = isEnergized ? '#d97706' : '#1e293b';
+
+    // Terminal dots
+    ctx.fillStyle = strokeColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+    ctx.arc(0, 80, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical leads & parallel capacitor plates
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 35);
+    ctx.moveTo(0, 45);
+    ctx.lineTo(0, 80);
+    ctx.moveTo(-12, 35);
+    ctx.lineTo(12, 35);
+    ctx.moveTo(-12, 45);
+    ctx.lineTo(12, 45);
+    ctx.stroke();
+  }
+
   private static renderMotor(ctx: CanvasRenderingContext2D, comp: CircuitComponent, isSim: boolean) {
     const is3P = comp.type === 'motor_3p' || comp.type === 'motor_3p_star_delta';
     const isStarDelta = comp.type === 'motor_3p_star_delta';
     const is4W = comp.type === 'motor_1p_4w';
+    const is6W1P = comp.type === 'motor_1p_6w';
+    const has3TopLeads = is3P || comp.type === 'motor_1p_3w' || is6W1P;
+    const has3BottomLeads = isStarDelta || is6W1P;
     const isRunning = isSim && Boolean(comp.state.energized);
     const direction = comp.state.direction || 'CW';
 
     // Center and radius of motor
-    // 3P: U1=0, V1=40, W1=80, PE=120 => cx = 40, cy = 60, R = 30
-    // 1P: U1=0, V1=40, PE=80 => cx = 20, cy = 60, R = 30
-    const cx = is3P ? 40 : 20;
+    // 3 top leads: U1=0, V1/C1=40, W1/Z1=80, PE=120 => cx = 40, cy = 60, R = 30
+    // 2 top leads (1P / 1P 4W): U1=0, V1=40, PE=80 => cx = 20, cy = 60, R = 30
+    const cx = has3TopLeads ? 40 : 20;
     const cy = 60;
     const R = 30;
 
@@ -2012,17 +2075,14 @@ export class SymbolRenderer {
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 1.8;
 
-    if (is3P) {
-      // 3-Phase top leads
-      // U1 (0, 0) drops to y=20 then angles to (18.8, 38.8) on stator
+    if (has3TopLeads) {
+      // 3 top leads
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(0, 20);
       ctx.lineTo(18.8, 38.8);
-      // V1 (40, 0) drops straight to (40, 30)
       ctx.moveTo(40, 0);
       ctx.lineTo(40, 30);
-      // W1 (80, 0) drops to y=20 then angles to (61.2, 38.8) on stator
       ctx.moveTo(80, 0);
       ctx.lineTo(80, 20);
       ctx.lineTo(61.2, 38.8);
@@ -2048,12 +2108,10 @@ export class SymbolRenderer {
       ctx.stroke();
       ctx.restore();
     } else {
-      // 1-Phase top leads
-      // U1 (0, 0) drops straight into circle at (0, 37.6)
+      // 2 top leads
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(0, 37.6);
-      // V1 (40, 0) drops straight into circle at (40, 37.6)
       ctx.moveTo(40, 0);
       ctx.lineTo(40, 37.6);
       ctx.stroke();
@@ -2079,9 +2137,9 @@ export class SymbolRenderer {
       ctx.restore();
     }
 
-    // Bottom Leads (if Star-Delta or 1P 4-Wire)
-    if (isStarDelta) {
-      // W2 (0, 120), U2 (40, 120), V2 (80, 120)
+    // Bottom Leads (if Star-Delta, 1P 6-Wire, or 1P 4-Wire)
+    if (has3BottomLeads) {
+      // W2/U2 (0, 120), U2/C2 (40, 120), V2/Z2 (80, 120)
       ctx.beginPath();
       ctx.moveTo(0, 120);
       ctx.lineTo(0, 100);
@@ -2131,7 +2189,12 @@ export class SymbolRenderer {
     ctx.lineWidth = 1.2;
     if (isRunning) {
       const time = Date.now() / 1000;
-      const speed = 7;
+      const speed =
+        comp.state.motorSpeed === 'low'
+          ? 3.5
+          : comp.state.motorSpeed === 'high'
+            ? 11
+            : 7;
       const angle = (time * speed * (direction === 'CCW' ? -1 : 1)) % (Math.PI * 2);
       ctx.setLineDash([5, 4]);
       ctx.lineDashOffset = -angle * rRotor;
@@ -2141,7 +2204,6 @@ export class SymbolRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // Inner Labels: 'M' and '3 ~' / '1 ~'
     // Inner Labels: 'M' and '3 ~' / '1 ~' (counter-rotated to stay upright)
     ctx.save();
     ctx.translate(cx, cy);
@@ -2150,7 +2212,7 @@ export class SymbolRenderer {
     const mV = Boolean(comp.mirrorV);
     // Invert the context's mirror and rotation so the text stays strictly upright
     ctx.scale(mH ? -1 : 1, mV ? -1 : 1);
-    ctx.rotate(-rot);
+    ctx.rotate(-(rot * Math.PI) / 180);
 
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = isRunning ? '#15803d' : '#0f172a';
@@ -2171,16 +2233,34 @@ export class SymbolRenderer {
     ctx.bezierCurveTo(wx + 2.5, wy - 2.8, wx + 2.5, wy - 2.8, wx + 5, wy);
     ctx.bezierCurveTo(wx + 7.5, wy + 2.8, wx + 7.5, wy + 2.8, wx + 10, wy);
     ctx.stroke();
+
+    // Badge de estado Estrella/Triángulo o Velocidad (V1/V2) mientras está energizado
+    if (isRunning && (comp.state.motorConnection || (is6W1P && comp.state.motorSpeed))) {
+      const badgeLabel =
+        comp.state.motorConnection === 'star'
+          ? 'Y'
+          : comp.state.motorConnection === 'delta'
+            ? 'Δ'
+            : comp.state.motorSpeed === 'high'
+              ? 'V2'
+              : 'V1';
+      ctx.fillStyle = comp.state.motorConnection === 'delta' || comp.state.motorSpeed === 'high' ? '#15803d' : '#0284c7';
+      ctx.beginPath();
+      ctx.roundRect(R - 4, -R - 2, 20, 15, 4);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px system-ui, -apple-system, sans-serif';
+      ctx.fillText(badgeLabel, R + 6, -R + 5.5);
+    }
+
     ctx.restore();
 
     // Rotation Arrow when energized
     if (isRunning) {
       this.drawRotationArrow(ctx, cx, cy, R * 0.82, direction);
-      // Auto-schedule redraw for continuous smooth rotor rotation in simulation
+      // Auto-schedule redraw for continuous smooth rotor rotation in simulation (CanvasView.requestRender throttles via rAF)
       if (this.onRedrawNeeded) {
-        requestAnimationFrame(() => {
-          if (this.onRedrawNeeded) this.onRedrawNeeded();
-        });
+        this.onRedrawNeeded();
       }
     }
   }

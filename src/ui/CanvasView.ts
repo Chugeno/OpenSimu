@@ -908,6 +908,7 @@ export class CanvasView {
     this.components = this.components.filter((c) => !this.selectedComponents.has(c));
     this.wires = this.wires.filter((w) => !this.selectedWires.has(w));
     this.clearSelection();
+    this.invalidateJunctionCache();
     this.render();
     return true;
   }
@@ -948,10 +949,18 @@ export class CanvasView {
       cloned.y += offset;
       cloned.tag = tagMap.get(comp.tag) || comp.tag;
       cloned.state = {
+        ...comp.state,
         pressed: false,
         closed: CanvasView.isNormallyClosed(comp.type),
         energized: false,
         tripped: false,
+        timeElapsed: 0,
+        timerActive: false,
+        bistableSet: false,
+        stepRelayActive: false,
+        prevEnergized: false,
+        motorConnection: undefined,
+        motorSpeed: undefined,
         poles: comp.state?.poles || 1,
       };
       for (const t of cloned.terminals) {
@@ -1491,16 +1500,18 @@ export class CanvasView {
       const comp = this.findComponentAt(world);
       if (comp) {
         this.saveSnapshot();
-        this.components = this.components.filter((c) => c !== comp && !this.selectedComponents.has(c));
+        this.components = this.components.filter((c) => c !== comp);
         this.selectedComponents.delete(comp);
+        this.invalidateJunctionCache();
         this.render();
         return;
       }
       const wire = this.findWireAt(world);
       if (wire) {
         this.saveSnapshot();
-        this.wires = this.wires.filter((w) => w !== wire && !this.selectedWires.has(w));
+        this.wires = this.wires.filter((w) => w !== wire);
         this.selectedWires.delete(wire);
+        this.invalidateJunctionCache();
         this.render();
         return;
       }
@@ -2089,11 +2100,10 @@ export class CanvasView {
 
     this.saveSnapshot();
 
-    // Count existing components of same type for auto-numbering
-    const sameTypeCount = this.components.filter((c) => c.type === type).length + 1;
+    // Auto-numbering across shared prefix so different sub-types don't share the same tag by default
     let tag = def.defaultTag;
     if (tag.startsWith('-') || tag === 'L') {
-      tag = `${tag}${sameTypeCount}`;
+      tag = this.getNextAvailableTag(`${tag}0`);
     }
 
     const newComp: CircuitComponent = {
@@ -2656,8 +2666,11 @@ export class CanvasView {
 
     // 11. Cursor Crosshair Guide (Screen Space)
     if (this.showCursorGuide && !this.isPinching) {
-      const hasSelectedComp = this.selectedComponents.size > 0 && !this.isSimulation && (this.activeTool === 'select' || this.isDraggingGroup);
-      if (hasSelectedComp || (this.isPointerInside && this.currentMouseScreen)) {
+      const anchorToSelected =
+        this.selectedComponents.size > 0 &&
+        !this.isSimulation &&
+        (this.isDraggingGroup || (this.lastPointerType === 'touch' && !this.isPointerInside));
+      if (anchorToSelected || (this.isPointerInside && this.currentMouseScreen)) {
         this.renderCursorGuide(ctx, rect.width, rect.height);
       }
     }
@@ -2684,8 +2697,12 @@ export class CanvasView {
     let guideWorld: Point;
     let isSnappedToTerminal = false;
 
-    // Prioridad 1: Si hay componentes seleccionados (modo selección o arrastre)
-    if (this.selectedComponents.size > 0 && !this.isSimulation && (this.activeTool === 'select' || this.isDraggingGroup)) {
+    // Prioridad 1: Si se está arrastrando un componente o en móvil sin puntero activo
+    const anchorToSelected =
+      this.selectedComponents.size > 0 &&
+      !this.isSimulation &&
+      (this.isDraggingGroup || (this.lastPointerType === 'touch' && !this.isPointerInside));
+    if (anchorToSelected) {
       let bestPoint: Point | null = null;
       let hasTerminal = false;
 
@@ -2857,6 +2874,16 @@ export class CanvasView {
         } else if (w.potential === 'DC_NEG') {
           strokeColor = '#3b82f6';
           lineWidth = 2.5;
+        } else if (
+          w.potential === 'CAP_L1' ||
+          w.potential === 'CAP_L2' ||
+          w.potential === 'CAP_L3'
+        ) {
+          strokeColor = '#f59e0b'; // Línea desfasada por capacitor
+          lineWidth = 2.5;
+        } else if (w.potential === 'CAP_N') {
+          strokeColor = '#38bdf8';
+          lineWidth = 2.5;
         }
       }
 
@@ -3024,6 +3051,13 @@ export class CanvasView {
             else if (w.potential === 'N') dotColor = '#06b6d4';
             else if (w.potential === 'DC_POS') dotColor = '#ea580c';
             else if (w.potential === 'DC_NEG') dotColor = '#3b82f6';
+            else if (
+              w.potential === 'CAP_L1' ||
+              w.potential === 'CAP_L2' ||
+              w.potential === 'CAP_L3'
+            ) {
+              dotColor = '#f59e0b';
+            } else if (w.potential === 'CAP_N') dotColor = '#38bdf8';
             else if (this.simulationResult.shortCircuit) dotColor = '#ef4444';
           } else {
             if (w.type === 'phase' || w.type === 'phase_l1') dotColor = '#854d0e';

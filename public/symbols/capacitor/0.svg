@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Capa_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 80 80">
+  <defs>
+    <style>
+      .st0 {
+        fill: #1b293d;
+      }
+
+      .st1 {
+        fill: none;
+        stroke: #1b293d;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.8px;
+      }
+    </style>
+  </defs>
+  <circle id="terminal_1" class="st0" cx="40" cy="0" r="2.5"/>
+  <circle id="terminal_2" class="st0" cx="40" cy="80" r="2.5"/>
+  <line class="st1" x1="40" y1="0" x2="40" y2="35"/>
+  <line class="st1" x1="40" y1="45" x2="40" y2="80"/>
+  <line class="st1" x1="28" y1="35" x2="52" y2="35"/>
+  <line class="st1" x1="28" y1="45" x2="52" y2="45"/>
+</svg>
