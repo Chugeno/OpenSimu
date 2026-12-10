@@ -9,7 +9,11 @@
         stroke-width: 1.2px;
       }
 
-      .st1 {
+      .st1, .st2 {
+        isolation: isolate;
+      }
+
+      .st2 {
         fill: #e2e8f0;
         font-family: Arial-BoldMT, Arial;
         font-size: 7.3px;
@@ -21,6 +25,14 @@
   <line class="st0" x1="13.3" y1="14.6" x2="13.3" y2="32"/>
   <circle class="st0" cx="19.7" cy="12.3" r="2.3"/>
   <line class="st0" x1="19.7" y1="14.6" x2="19.7" y2="32"/>
-  <text class="st1" transform="translate(10 7.4)"><tspan x="0" y="0">L</tspan></text>
-  <text class="st1" transform="translate(16.6 7.2)"><tspan x="0" y="0">L</tspan></text>
+  <g class="st1">
+    <g class="st1">
+      <text class="st2" transform="translate(11 7.4)"><tspan x="0" y="0">L</tspan></text>
+    </g>
+  </g>
+  <g class="st1">
+    <g class="st1">
+      <text class="st2" transform="translate(17.1 7.2)"><tspan x="0" y="0">N</tspan></text>
+    </g>
+  </g>
 </svg>
