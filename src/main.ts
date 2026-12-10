@@ -99,6 +99,7 @@ const btnRedo = document.getElementById('btn-redo') as HTMLButtonElement | null;
 const btnCopy = document.getElementById('btn-copy') as HTMLButtonElement | null;
 const btnCut = document.getElementById('btn-cut') as HTMLButtonElement | null;
 const btnPaste = document.getElementById('btn-paste') as HTMLButtonElement | null;
+const btnDeleteSelected = document.getElementById('btn-delete-selected') as HTMLButtonElement | null;
 
 const btnRotateCcw = document.getElementById('btn-rotate-ccw') as HTMLButtonElement | null;
 const btnRotateCw = document.getElementById('btn-rotate-cw') as HTMLButtonElement | null;
@@ -299,10 +300,15 @@ function setSimulationMode(simulating: boolean) {
     renderPalette();
     canvasView.startSimulation();
     updateSimulationButton(true);
+    if (btnDeleteSelected) btnDeleteSelected.disabled = true;
   } else {
     canvasView.stopSimulation();
     canvasView.setTool('select');
     updateSimulationButton(false);
+    if (btnDeleteSelected) {
+      btnDeleteSelected.disabled =
+        canvasView.selectedComponents.size === 0 && canvasView.selectedWires.size === 0;
+    }
   }
 }
 
@@ -999,6 +1005,12 @@ if (btnPaste) {
   };
 }
 
+if (btnDeleteSelected) {
+  btnDeleteSelected.onclick = () => {
+    canvasView.deleteSelected();
+  };
+}
+
 // Zoom Actions (Zoom +, Zoom -, Reset Zoom)
 if (btnZoomIn) {
   btnZoomIn.onclick = () => {
@@ -1247,6 +1259,9 @@ canvasView.onSelectionChange = (hasSelection) => {
     } else {
       btnFabDelete.classList.add('hidden');
     }
+  }
+  if (btnDeleteSelected) {
+    btnDeleteSelected.disabled = !hasSelection || canvasView.isSimulation;
   }
 };
 
@@ -2169,6 +2184,29 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('beforeunload', () => {
   saveCircuitToStorageNow();
 });
+
+// Prohibir zoom nativo del navegador en la interfaz (iPadOS / iOS / trackpad); el zoom solo funciona en #circuit-canvas
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (e.touches.length > 1 && e.target !== canvasEl) {
+      e.preventDefault();
+    }
+  },
+  { passive: false }
+);
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.target !== canvasEl) {
+      e.preventDefault();
+    }
+  },
+  { passive: false }
+);
 
 function loadDemoCircuit() {
   canvasView.clearCircuit();
