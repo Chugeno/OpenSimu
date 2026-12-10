@@ -911,6 +911,7 @@ modalSave.onclick = () => {
       });
     }
     canvasView.render();
+    scheduleAutoSave();
   }
   tagModal.style.display = 'none';
   editingComponent = null;
@@ -979,6 +980,7 @@ canvasView.onHistoryChange = (canUndo, canRedo) => {
   if (btnUndo) btnUndo.disabled = !canUndo;
   if (btnRedo) btnRedo.disabled = !canRedo;
   if (btnFabUndo) btnFabUndo.disabled = !canUndo;
+  scheduleAutoSave();
 };
 
 // Clipboard Actions (Copy, Cut, Paste)
@@ -1040,6 +1042,7 @@ if (btnClear) {
     if (confirm(msg)) {
       canvasView.clearCircuit();
       canvasView.render();
+      saveCircuitToStorageNow();
     }
   };
 }
@@ -1754,6 +1757,7 @@ fileInput.onchange = (e) => {
         canvasView.invalidateJunctionCache();
         canvasView.render();
         canvasView.resetZoom();
+        saveCircuitToStorageNow();
       } else {
         const data = JSON.parse(text);
         if (Array.isArray(data.components) && Array.isArray(data.wires)) {
@@ -1775,6 +1779,7 @@ fileInput.onchange = (e) => {
           canvasView.invalidateJunctionCache();
           canvasView.render();
           canvasView.resetZoom();
+          saveCircuitToStorageNow();
         } else {
           alert('Formato de archivo inválido.');
         }
@@ -2004,6 +2009,170 @@ const DEMO_CIRCUIT_DATA = {
   ],
 };
 
+// ==========================================================================
+// AUTOGUARDADO LOCAL DEL CIRCUITO ACTUAL (LOCAL STORAGE)
+// ==========================================================================
+const AUTOSAVE_STORAGE_KEY = 'opensimu_autosave_circuit';
+let autoSaveTimer: number | null = null;
+
+function saveCircuitToStorageNow() {
+  if (autoSaveTimer !== null) {
+    window.clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+  try {
+    if (
+      canvasView.components.length === 0 &&
+      canvasView.wires.length === 0 &&
+      canvasView.manualNodes.length === 0
+    ) {
+      localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+      return;
+    }
+
+    const sanitizedComponents = canvasView.components.map((comp) => ({
+      ...comp,
+      terminals: (comp.terminals || []).map((t) => ({ ...t, potential: 'NONE' as const })),
+      state: {
+        ...(comp.state || {}),
+        pressed: false,
+        energized: false,
+        tripped: false,
+        prevEnergized: false,
+        bistableSet: false,
+        stepRelayActive: false,
+        fuseBlown: false,
+        timerActive: false,
+        timeElapsed: 0,
+        motorConnection: undefined,
+        motorSpeed: undefined,
+        closed: CanvasView.isNormallyClosed(comp.type),
+      },
+    }));
+
+    const sanitizedWires = canvasView.wires.map((w) => ({
+      ...w,
+      potential: 'NONE' as const,
+    }));
+
+    const payload = {
+      version: '1.0.0',
+      updatedAt: new Date().toISOString(),
+      components: sanitizedComponents,
+      wires: sanitizedWires,
+      manualNodes: canvasView.manualNodes,
+      suppressedNodes: canvasView.suppressedNodes,
+      view: {
+        zoom: canvasView.grid.zoom,
+        panX: canvasView.grid.panX,
+        panY: canvasView.grid.panY,
+      },
+    };
+    localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(payload));
+  } catch (err) {
+    console.warn('[OpenSimu] No se pudo autoguardar el circuito en localStorage:', err);
+  }
+}
+
+function scheduleAutoSave(delayMs: number = 250) {
+  if (autoSaveTimer !== null) {
+    window.clearTimeout(autoSaveTimer);
+  }
+  autoSaveTimer = window.setTimeout(() => {
+    autoSaveTimer = null;
+    saveCircuitToStorageNow();
+  }, delayMs);
+}
+
+function restoreCircuitFromStorage(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.components) || !Array.isArray(data.wires)) {
+      return false;
+    }
+    const manualNodes = Array.isArray(data.manualNodes) ? data.manualNodes : [];
+    const suppressedNodes = Array.isArray(data.suppressedNodes) ? data.suppressedNodes : [];
+    if (data.components.length === 0 && data.wires.length === 0 && manualNodes.length === 0) {
+      return false;
+    }
+
+    canvasView.components = data.components.map((c: any) => {
+      const comp = {
+        ...c,
+        terminals: Array.isArray(c.terminals)
+          ? c.terminals.map((t: any) => ({ ...t, potential: 'NONE' }))
+          : [],
+        state: {
+          ...(c.state || {}),
+          pressed: false,
+          energized: false,
+          tripped: false,
+          prevEnergized: false,
+          bistableSet: false,
+          stepRelayActive: false,
+          fuseBlown: false,
+          timerActive: false,
+          timeElapsed: 0,
+          motorConnection: undefined,
+          motorSpeed: undefined,
+          closed: CanvasView.isNormallyClosed(c.type),
+        },
+      };
+      updateComponentTerminals(comp);
+      if (comp.type === 'pilot_light') {
+        comp.state.color = SymbolRenderer.normalizePilotLightColor(comp.state.color);
+      }
+      return comp;
+    });
+
+    canvasView.wires = data.wires.map((w: any) => ({
+      ...w,
+      points: Array.isArray(w.points) ? w.points : [],
+      potential: 'NONE',
+    }));
+    canvasView.manualNodes = manualNodes;
+    canvasView.suppressedNodes = suppressedNodes;
+    canvasView.invalidateJunctionCache();
+
+    if (
+      data.view &&
+      typeof data.view.zoom === 'number' &&
+      typeof data.view.panX === 'number' &&
+      typeof data.view.panY === 'number' &&
+      isFinite(data.view.zoom) &&
+      isFinite(data.view.panX) &&
+      isFinite(data.view.panY)
+    ) {
+      canvasView.grid.zoom = Math.max(0.2, Math.min(4.0, data.view.zoom));
+      canvasView.grid.panX = data.view.panX;
+      canvasView.grid.panY = data.view.panY;
+    } else {
+      canvasView.resetZoom();
+    }
+
+    canvasView.render();
+    return true;
+  } catch (err) {
+    console.warn('[OpenSimu] Error al restaurar circuito autoguardado:', err);
+    return false;
+  }
+}
+
+// Guardado inmediato al pasar a segundo plano (Android Home / cambio de app / cierre de pestaña)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saveCircuitToStorageNow();
+  }
+});
+window.addEventListener('pagehide', () => {
+  saveCircuitToStorageNow();
+});
+window.addEventListener('beforeunload', () => {
+  saveCircuitToStorageNow();
+});
+
 function loadDemoCircuit() {
   canvasView.clearCircuit();
   canvasView.components = JSON.parse(JSON.stringify(DEMO_CIRCUIT_DATA.components));
@@ -2011,16 +2180,20 @@ function loadDemoCircuit() {
   for (const c of canvasView.components) {
     updateComponentTerminals(c);
   }
+  canvasView.invalidateJunctionCache();
   canvasView.render();
   canvasView.resetZoom();
+  saveCircuitToStorageNow();
 }
 
-// Initial translations, category icons, palette render & empty canvas
+// Initial translations, category icons, palette render & restore saved draft (or empty canvas)
 applyTranslations();
 SymbolRenderer.preloadAllSymbols();
-canvasView.clearCircuit();
-canvasView.resetZoom();
-canvasView.render();
+if (!restoreCircuitFromStorage()) {
+  canvasView.clearCircuit();
+  canvasView.resetZoom();
+  canvasView.render();
+}
 
 // ==========================================================================
 // PREFERENCIAS Y OPCIONES (SETTINGS / LOCAL STORAGE)
