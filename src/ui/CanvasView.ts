@@ -104,8 +104,18 @@ export class CanvasView {
   // Group drag state
   private isDraggingGroup: boolean = false;
   private dragStartWorld: Point = { x: 0, y: 0 };
+  private dragStartScreen: Point = { x: 0, y: 0 };
+  private touchDragActivated: boolean = true;
   private initialCompPositions: Map<CircuitComponent, Point> = new Map();
   private initialWirePositions: Map<Wire, Point[]> = new Map();
+
+  // Touch double-tap detection (iOS Safari / Chrome WebKit do not fire dblclick on canvas)
+  private lastTouchTapTime: number = 0;
+  private lastTouchTapScreen: Point | null = null;
+  private lastTouchTapCompId: string | null = null;
+  private touchTapStartScreen: Point | null = null;
+  private touchTapCompId: string | null = null;
+  private lastDoubleTapHandledTime: number = 0;
 
   // CAD Box / Marquee selection state (Window vs Crossing)
   private isBoxSelecting: boolean = false;
@@ -1330,6 +1340,7 @@ export class CanvasView {
 
     // Multi-touch: 2 o más dedos -> Pinch to Zoom & Pan simultáneo
     if (this.activePointers.size >= 2) {
+      this.resetTouchTapState();
       if (this.isDraggingGroup) {
         // Revertir arrastre de componentes para evitar desplazamientos accidentales con 2 dedos
         for (const [comp, initPos] of this.initialCompPositions.entries()) {
@@ -1372,12 +1383,14 @@ export class CanvasView {
 
     // Pan with middle click or space + left click
     if (e.button === 1 || this.spacePressed) {
+      this.resetTouchTapCandidate();
       this.isPanning = true;
       this.panStart = { x: sx - this.grid.panX, y: sy - this.grid.panY };
       return;
     }
 
     if (this.isSimulation) {
+      this.resetTouchTapCandidate();
       // In simulation mode, clicking interacts according to manualAction (toggle / momentary)
       const clickedComp = this.findComponentAt(world);
       if (clickedComp) {
@@ -1443,6 +1456,10 @@ export class CanvasView {
     }
 
     // Edit Mode Actions
+    if (this.activeTool !== 'select') {
+      this.resetTouchTapCandidate();
+    }
+
     if (this.activeTool === 'place_component' && this.pendingComponentType) {
       this.placeComponent(this.pendingComponentType, snapped);
       if (e.pointerType === 'touch') {
@@ -1535,6 +1552,12 @@ export class CanvasView {
 
       if (comp) {
         this.selectedTerminal = null;
+        if (isTouch) {
+          this.touchTapStartScreen = { x: sx, y: sy };
+          this.touchTapCompId = comp.id;
+        } else {
+          this.resetTouchTapCandidate();
+        }
         if (isMultiModifier) {
           if (this.selectedComponents.has(comp)) {
             this.selectedComponents.delete(comp);
@@ -1553,6 +1576,8 @@ export class CanvasView {
         if (this.selectedComponents.has(comp)) {
           this.isDraggingGroup = true;
           this.dragStartWorld = { ...snapped };
+          this.dragStartScreen = { x: sx, y: sy };
+          this.touchDragActivated = !isTouch;
           this.recordInitialPositions();
           this.preDragSnapshot = this.createSnapshot();
         }
@@ -1561,6 +1586,7 @@ export class CanvasView {
       }
 
       if (wire) {
+        this.resetTouchTapState();
         this.selectedTerminal = null;
         if (isMultiModifier) {
           if (this.selectedWires.has(wire)) {
@@ -1578,6 +1604,8 @@ export class CanvasView {
         if (this.selectedWires.has(wire)) {
           this.isDraggingGroup = true;
           this.dragStartWorld = { ...snapped };
+          this.dragStartScreen = { x: sx, y: sy };
+          this.touchDragActivated = !isTouch;
           this.recordInitialPositions();
           this.preDragSnapshot = this.createSnapshot();
         }
@@ -1588,6 +1616,7 @@ export class CanvasView {
       // Toque en fondo vacío
       this.selectedTerminal = null;
       if (isTouch) {
+        this.resetTouchTapState();
         // En pantalla táctil: iniciar pulsación larga para Selección por Caja (Marquee CAD)
         this.startLongPress(sx, sy, world, isMultiModifier);
         this.panStart = { x: sx - this.grid.panX, y: sy - this.grid.panY };
@@ -1704,6 +1733,15 @@ export class CanvasView {
     this.notifyStatus();
 
     if (this.isDraggingGroup && !this.isSimulation) {
+      if (!this.touchDragActivated) {
+        const screenMove = Math.hypot(sx - this.dragStartScreen.x, sy - this.dragStartScreen.y);
+        if (screenMove < 8) {
+          return;
+        }
+        this.touchDragActivated = true;
+        this.touchTapStartScreen = null;
+        this.touchTapCompId = null;
+      }
       const dx = snapped.x - this.dragStartWorld.x;
       const dy = snapped.y - this.dragStartWorld.y;
 
@@ -1796,7 +1834,43 @@ export class CanvasView {
         if (this.preDragSnapshot) {
           this.pushPreSnapshot(this.preDragSnapshot);
         }
+      } else if (
+        e.pointerType === 'touch' &&
+        !this.isSimulation &&
+        this.activeTool === 'select' &&
+        this.activePointers.size === 0 &&
+        this.touchTapStartScreen !== null &&
+        this.touchTapCompId !== null
+      ) {
+        const rect = this.canvas.getBoundingClientRect();
+        const upSx = e.clientX - rect.left;
+        const upSy = e.clientY - rect.top;
+        const tapDrift = Math.hypot(upSx - this.touchTapStartScreen.x, upSy - this.touchTapStartScreen.y);
+        if (tapDrift <= 20) {
+          const now = performance.now();
+          const isDoubleTap =
+            this.lastTouchTapCompId === this.touchTapCompId &&
+            this.lastTouchTapScreen !== null &&
+            now - this.lastTouchTapTime <= 420 &&
+            Math.hypot(upSx - this.lastTouchTapScreen.x, upSy - this.lastTouchTapScreen.y) <= 44;
+
+          if (isDoubleTap) {
+            const tappedComp = this.components.find((c) => c.id === this.touchTapCompId);
+            this.resetTouchTapState();
+            this.lastDoubleTapHandledTime = now;
+            if (tappedComp && this.onTagEditRequest) {
+              this.onTagEditRequest(tappedComp);
+            }
+          } else {
+            this.lastTouchTapTime = now;
+            this.lastTouchTapScreen = { x: upSx, y: upSy };
+            this.lastTouchTapCompId = this.touchTapCompId;
+          }
+        } else {
+          this.resetTouchTapState();
+        }
       }
+      this.resetTouchTapCandidate();
       this.preDragSnapshot = null;
       this.initialCompPositions.clear();
       this.initialWirePositions.clear();
@@ -1886,12 +1960,26 @@ export class CanvasView {
       this.isPanning = false;
       this.isDraggingGroup = false;
       this.isBoxSelecting = false;
+      this.resetTouchTapCandidate();
       if (e.pointerType === 'touch' && this.selectedComponents.size === 0) {
         this.isPointerInside = false;
         this.currentMouseScreen = null;
       }
     }
     this.requestRender();
+  }
+
+  private resetTouchTapCandidate() {
+    this.touchTapStartScreen = null;
+    this.touchTapCompId = null;
+    this.touchDragActivated = true;
+  }
+
+  private resetTouchTapState() {
+    this.resetTouchTapCandidate();
+    this.lastTouchTapTime = 0;
+    this.lastTouchTapScreen = null;
+    this.lastTouchTapCompId = null;
   }
 
   private getOrthogonalEnd(start: Point, current: Point): Point {
@@ -2086,6 +2174,7 @@ export class CanvasView {
 
   private handleDoubleClick(e: MouseEvent) {
     if (this.isSimulation) return;
+    if (performance.now() - this.lastDoubleTapHandledTime < 500) return;
     const rect = this.canvas.getBoundingClientRect();
     const world = this.grid.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     const comp = this.findComponentAt(world);

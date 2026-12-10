@@ -829,14 +829,11 @@ canvasView.onTagEditRequest = (comp) => {
   }
 
   tagModal.style.display = 'flex';
+  const focusTarget = comp.type === 'text_label' && tagTextarea ? tagTextarea : tagInput;
+  focusTarget.focus();
   setTimeout(() => {
-    if (comp.type === 'text_label' && tagTextarea) {
-      tagTextarea.focus();
-      tagTextarea.select();
-    } else {
-      tagInput.focus();
-      tagInput.select();
-    }
+    focusTarget.focus();
+    focusTarget.select();
   }, 50);
 };
 
