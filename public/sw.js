@@ -1,5 +1,5 @@
 // Service Worker for OpenSimu PWA
-const CACHE_NAME = 'opensimu-v1.3.0';
+const CACHE_NAME = 'opensimu-v1.3.1';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
