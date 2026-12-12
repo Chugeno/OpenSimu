@@ -52,6 +52,13 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     'btn.load.title': 'Cargar circuito (.json o .cad de CADe_SIMU)',
     'btn.zoom_reset': '🔍 1:1',
     'btn.zoom_reset.title': 'Centrar y restablecer zoom al 100%',
+    'btn.send': 'Enviar',
+    'btn.send.title': 'Enviar circuito (QR / Enlace)',
+    'btn.receive': 'Recibir',
+    'btn.receive.title': 'Recibir circuito (QR / Red / Foto)',
+    'transfer.copy_link': '🔗 Copiar enlace',
+    'transfer.pause': '⏸ Pausar',
+    'transfer.resume': '▶ Reanudar',
 
     // Categories
     'cat.power': 'Alimentación',
@@ -246,6 +253,13 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     'btn.load.title': 'Cargar circuito (.json o .cad de CADe_SIMU)',
     'btn.zoom_reset': '🔍 1:1',
     'btn.zoom_reset.title': 'Centrar y restablecer zoom al 100%',
+    'btn.send': 'Enviar',
+    'btn.send.title': 'Enviar circuito (QR / Enlace)',
+    'btn.receive': 'Recibir',
+    'btn.receive.title': 'Recibir circuito (QR / Red / Foto)',
+    'transfer.copy_link': '🔗 Copiar enlace',
+    'transfer.pause': '⏸ Pausar',
+    'transfer.resume': '▶ Reanudar',
 
     // Categories
     'cat.power': 'Alimentaciones',
@@ -440,6 +454,13 @@ export const TRANSLATIONS: Record<SupportedLocale, Record<string, string>> = {
     'btn.load.title': 'Open circuit (.json or CADe_SIMU .cad)',
     'btn.zoom_reset': '🔍 1:1',
     'btn.zoom_reset.title': 'Center and reset zoom to 100%',
+    'btn.send': 'Send',
+    'btn.send.title': 'Send circuit (QR / Link)',
+    'btn.receive': 'Receive',
+    'btn.receive.title': 'Receive circuit (QR / Network / Photo)',
+    'transfer.copy_link': '🔗 Copy link',
+    'transfer.pause': '⏸ Pause',
+    'transfer.resume': '▶ Resume',
 
     // Categories
     'cat.power': 'Power Supplies',

@@ -298,6 +298,32 @@
           </button>
         </div>
 
+        <!-- 5.5 TRANSFER GROUP (Enviar / Recibir por QR o Red P2P) -->
+        <div class="toolbar-group transfer-group">
+          <button id="btn-send-circuit" class="tool-button" type="button" title="Enviar circuito (QR / Enlace)">
+            <span class="icon svg-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 10V3m0 0l-3 3m3-3l3 3"/>
+              </svg>
+            </span>
+            <span class="btn-text" data-i18n="btn.send">Enviar</span>
+          </button>
+          <button id="btn-receive-circuit" class="tool-button" type="button" title="Recibir circuito (QR / Red / Foto)">
+            <span class="icon svg-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 3v7m0 0l-3-3m3 3l3-3"/>
+              </svg>
+            </span>
+            <span class="btn-text" data-i18n="btn.receive">Recibir</span>
+          </button>
+        </div>
+
         <!-- 6. SIMULATION TOGGLE GROUP (Último botón de la barra de herramientas) -->
         <div class="toolbar-group simulation-group">
           <button id="btn-simulate-toggle" class="tool-button primary" type="button" title="Iniciar Simulación Eléctrica">
@@ -868,6 +894,168 @@
         </div>
       </div>
 
+      <!-- TRANSFER SEND MODAL -->
+      <div id="transfer-send-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal modal-transfer">
+          <div class="modal-header">
+            <div class="modal-title-with-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 10V3m0 0l-3 3m3-3l3 3"/>
+              </svg>
+              <h3 id="transfer-send-title">Enviar Circuito</h3>
+            </div>
+            <button id="btn-transfer-send-close" class="modal-close-icon" type="button" aria-label="Cerrar">&times;</button>
+          </div>
+
+          <div id="transfer-send-qr-view" class="transfer-body">
+            <div id="transfer-send-meta" class="transfer-meta-pill">1 QR · Offline</div>
+
+            <div id="transfer-send-empty" class="transfer-alert-box" style="display: none;">
+              El lienzo está vacío. Dibujá o abrí un circuito antes de enviarlo.
+            </div>
+
+            <div id="transfer-send-qr-wrap" class="transfer-qr-box">
+              <canvas id="transfer-send-canvas"></canvas>
+            </div>
+
+            <div id="transfer-send-anim-controls" class="transfer-anim-controls" style="display: none;">
+              <div class="transfer-progress-track">
+                <div id="transfer-send-anim-bar" class="transfer-progress-fill" style="width: 0%;"></div>
+              </div>
+              <div class="transfer-anim-row">
+                <span id="transfer-send-anim-label" class="transfer-anim-label">Parte 1 / 1</span>
+                <button id="btn-send-anim-toggle" class="btn btn-secondary transfer-mini-btn" type="button">⏸ Pausar</button>
+              </div>
+            </div>
+
+            <p id="transfer-send-hint" class="transfer-hint">
+              Escaneá este QR desde OpenSimu (Recibir) o con la cámara del celular.
+            </p>
+
+            <div class="transfer-actions-row">
+              <button id="btn-send-scan-relay" class="btn btn-primary" type="button">
+                📷 Escanear PC sin cámara
+              </button>
+              <button id="btn-send-copy-link" class="btn btn-secondary" type="button">
+                🔗 Copiar enlace
+              </button>
+            </div>
+          </div>
+
+          <div id="transfer-send-scan-view" class="transfer-body" style="display: none;">
+            <div class="transfer-camera-box">
+              <video id="transfer-send-video" playsinline muted></video>
+              <div class="transfer-reticle" aria-hidden="true"></div>
+              <button id="btn-send-switch-cam" class="transfer-cam-switch" type="button" title="Cambiar cámara">🔄</button>
+            </div>
+            <div id="transfer-send-scan-status" class="transfer-status-box">
+              Apuntá al QR de "Recibir → Sin cámara" en la PC...
+            </div>
+            <div class="transfer-actions-row">
+              <button id="btn-send-back-qr" class="btn btn-secondary" type="button">← Volver al QR</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRANSFER RECEIVE MODAL -->
+      <div id="transfer-receive-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal modal-transfer">
+          <div class="modal-header">
+            <div class="modal-title-with-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 3v7m0 0l-3-3m3 3l3-3"/>
+              </svg>
+              <h3 id="transfer-receive-title">Recibir Circuito</h3>
+            </div>
+            <button id="btn-transfer-rx-close" class="modal-close-icon" type="button" aria-label="Cerrar">&times;</button>
+          </div>
+
+          <div class="transfer-mode-tabs" role="tablist">
+            <button id="tab-rx-camera" class="transfer-tab active" type="button" role="tab">📷 Cámara</button>
+            <button id="tab-rx-relay" class="transfer-tab" type="button" role="tab">📡 Sin cámara (Red)</button>
+            <button id="tab-rx-manual" class="transfer-tab" type="button" role="tab">🖼️ Foto / Código</button>
+          </div>
+
+          <!-- Panel 1: Camera -->
+          <div id="panel-rx-camera" class="transfer-body">
+            <div id="transfer-rx-cam-wrap" class="transfer-camera-box">
+              <video id="transfer-rx-video" playsinline muted></video>
+              <div class="transfer-reticle" aria-hidden="true"></div>
+              <button id="btn-rx-switch-cam" class="transfer-cam-switch" type="button" title="Cambiar cámara">🔄</button>
+            </div>
+
+            <div id="transfer-rx-frame-progress" class="transfer-anim-controls" style="display: none;">
+              <div class="transfer-progress-track">
+                <div id="transfer-rx-frame-bar" class="transfer-progress-fill" style="width: 0%;"></div>
+              </div>
+              <div class="transfer-anim-row">
+                <span id="transfer-rx-frame-label" class="transfer-anim-label">Recibiendo partes: 0 / 0</span>
+              </div>
+            </div>
+
+            <div id="transfer-rx-cam-status" class="transfer-status-box">
+              Apuntá al QR del otro dispositivo. Reemplazará el circuito actual (podrás deshacer).
+            </div>
+
+            <div id="transfer-rx-cam-fallback" class="transfer-actions-row" style="display: none;">
+              <button id="btn-rx-jump-relay" class="btn btn-primary" type="button">📡 Usar modo Sin cámara</button>
+              <button id="btn-rx-jump-manual" class="btn btn-secondary" type="button">🖼️ Cargar foto / código</button>
+            </div>
+          </div>
+
+          <!-- Panel 2: Relay (PC without camera) -->
+          <div id="panel-rx-relay" class="transfer-body" style="display: none;">
+            <div id="transfer-rx-relay-status" class="transfer-meta-pill">Conectando...</div>
+            <div class="transfer-qr-box">
+              <canvas id="transfer-rx-relay-canvas"></canvas>
+            </div>
+            <p class="transfer-hint">
+              En el celular tocá <strong>Enviar → Escanear PC sin cámara</strong> y apuntá a este QR. Cifrado extremo a extremo.
+            </p>
+            <div id="transfer-rx-relay-actions" class="transfer-actions-row" style="display: none;">
+              <button id="btn-rx-relay-retry" class="btn btn-primary" type="button">🔄 Reintentar conexión</button>
+            </div>
+          </div>
+
+          <!-- Panel 3: Image / Paste / Code -->
+          <div id="panel-rx-manual" class="transfer-body" style="display: none;">
+            <div id="transfer-rx-dropzone" class="transfer-dropzone" tabindex="0" role="button">
+              <div class="transfer-dropzone-icon">🖼️</div>
+              <div class="transfer-dropzone-text">
+                <strong>Elegí o soltá una foto del QR (.jpg / .png)</strong>
+                <span>También podés pegar una imagen o enlace directo con Ctrl+V</span>
+              </div>
+              <input id="transfer-rx-image-input" type="file" accept="image/*" style="display: none;" />
+            </div>
+
+            <div class="transfer-manual-code-wrap">
+              <label for="transfer-rx-code-input" class="modal-label">O pegá un enlace / código de OpenSimu:</label>
+              <textarea id="transfer-rx-code-input" class="transfer-code-input" rows="3" placeholder="Pegá https://...#c=..., OS1:... o JSON"></textarea>
+            </div>
+
+            <div id="transfer-rx-manual-status" class="transfer-status-box" style="display: none;"></div>
+
+            <div class="transfer-actions-row">
+              <button id="btn-rx-code-load" class="btn btn-primary" type="button">📥 Cargar circuito</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FLOATING TOAST WITH UNDO -->
+      <div id="opensimu-toast" class="opensimu-toast hidden" role="status" aria-live="polite">
+        <span id="opensimu-toast-msg" class="opensimu-toast-msg"></span>
+        <button id="opensimu-toast-undo" class="opensimu-toast-undo" type="button" style="display: none;">↩ Deshacer</button>
+        <button id="opensimu-toast-close" class="opensimu-toast-close" type="button" aria-label="Cerrar">✕</button>
+      </div>
+
       <!-- MOBILE COMPONENT CATALOG DRAWER (SHEET) -->
       <div id="mobile-catalog-drawer" class="mobile-catalog-drawer" style="display: none;">
         <div class="mobile-catalog-backdrop" id="mobile-catalog-backdrop"></div>
@@ -906,6 +1094,28 @@
             <button id="mobile-file-close" class="mobile-file-close-btn" type="button" title="Cerrar">✕</button>
           </div>
           <div class="mobile-file-content">
+            <button id="mobile-btn-send-circuit" class="mobile-file-item" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 10V3m0 0l-3 3m3-3l3 3"/>
+              </svg>
+              <span>Enviar circuito (QR)</span>
+            </button>
+
+            <button id="mobile-btn-receive-circuit" class="mobile-file-item" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                <path d="M17 3v7m0 0l-3-3m3 3l3-3"/>
+              </svg>
+              <span>Recibir circuito (QR)</span>
+            </button>
+
+            <div class="mobile-file-separator"></div>
+
             <button id="mobile-btn-clear" class="mobile-file-item" type="button">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>

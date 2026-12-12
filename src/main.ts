@@ -7,6 +7,8 @@ import { COMPONENT_ICONS, CATEGORY_ICONS } from './ui/EmbeddedIcons';
 import { I18n, t, type SupportedLocale } from './core/i18n';
 import { DeviceDetector, type DeviceInfo } from './core/DeviceDetector';
 import { PrintModalController } from './ui/PrintModalController';
+import { TransferModalController } from './ui/TransferModalController';
+import { parseTransferText, type CircuitPayloadData } from './core/CircuitCodec';
 
 // Initialize i18n and Device Detection
 I18n.init();
@@ -77,6 +79,8 @@ const mobileBtnDemo = document.getElementById('mobile-btn-demo') as HTMLButtonEl
 const mobileBtnOptions = document.getElementById('mobile-btn-options') as HTMLButtonElement | null;
 const mobileBtnFullscreen = document.getElementById('mobile-btn-fullscreen') as HTMLButtonElement | null;
 const mobileBtnInstallApp = document.getElementById('mobile-btn-install-app') as HTMLButtonElement | null;
+const mobileBtnSendCircuit = document.getElementById('mobile-btn-send-circuit') as HTMLButtonElement | null;
+const mobileBtnReceiveCircuit = document.getElementById('mobile-btn-receive-circuit') as HTMLButtonElement | null;
 
 // Elements: TopBar
 const btnFile = document.getElementById('btn-file') as HTMLButtonElement | null;
@@ -116,6 +120,8 @@ const langCurrentLabel = document.getElementById('lang-current-label') as HTMLSp
 const langSelect = document.getElementById('lang-select') as HTMLSelectElement | null;
 
 const btnSimulateToggle = document.getElementById('btn-simulate-toggle') as HTMLButtonElement | null;
+const btnSendCircuit = document.getElementById('btn-send-circuit') as HTMLButtonElement | null;
+const btnReceiveCircuit = document.getElementById('btn-receive-circuit') as HTMLButtonElement | null;
 
 // Workspace & Status
 const paletteContainer = document.getElementById('component-palette') as HTMLDivElement;
@@ -1557,6 +1563,20 @@ if (mobileBtnPrint) {
   };
 }
 
+if (mobileBtnSendCircuit) {
+  mobileBtnSendCircuit.onclick = () => {
+    closeMobileFileDrawer();
+    btnSendCircuit?.click();
+  };
+}
+
+if (mobileBtnReceiveCircuit) {
+  mobileBtnReceiveCircuit.onclick = () => {
+    closeMobileFileDrawer();
+    btnReceiveCircuit?.click();
+  };
+}
+
 if (mobileBtnDemo) {
   mobileBtnDemo.onclick = () => {
     closeMobileFileDrawer();
@@ -2229,6 +2249,89 @@ if (!restoreCircuitFromStorage()) {
   canvasView.resetZoom();
   canvasView.render();
 }
+
+// ==========================================================================
+// TRANSFERENCIA DE CIRCUITOS (QR + RED CIFRADA E2E + URL #c=)
+// ==========================================================================
+function applyReceivedCircuit(data: CircuitPayloadData) {
+  if (canvasView.isSimulation) {
+    canvasView.stopSimulation();
+    canvasView.setTool('select');
+    updateSimulationButton(false);
+  }
+  canvasView.saveSnapshot();
+  canvasView.components = data.components;
+  canvasView.wires = data.wires;
+  canvasView.manualNodes = data.manualNodes;
+  canvasView.suppressedNodes = data.suppressedNodes;
+  canvasView.clearSelection();
+  canvasView.invalidateJunctionCache();
+  canvasView.resetZoom();
+  canvasView.render();
+  saveCircuitToStorageNow();
+}
+
+const transferController = new TransferModalController({
+  getCircuitData: () => ({
+    components: canvasView.components,
+    wires: canvasView.wires,
+    manualNodes: canvasView.manualNodes,
+    suppressedNodes: canvasView.suppressedNodes,
+  }),
+  applyReceivedCircuit,
+  undoLastReceive: () => {
+    if (canvasView.isSimulation) {
+      canvasView.stopSimulation();
+      canvasView.setTool('select');
+      updateSimulationButton(false);
+    }
+    const undone = canvasView.undo();
+    if (undone) {
+      saveCircuitToStorageNow();
+    }
+    return undone;
+  },
+});
+
+if (btnSendCircuit) {
+  btnSendCircuit.onclick = () => {
+    closeAllMenus();
+    void transferController.openSend();
+  };
+}
+
+if (btnReceiveCircuit) {
+  btnReceiveCircuit.onclick = () => {
+    closeAllMenus();
+    transferController.openReceive();
+  };
+}
+
+async function loadCircuitFromUrlHash() {
+  if (!window.location.hash || !window.location.hash.includes('#c=')) return;
+  try {
+    const parsed = await parseTransferText(window.location.href);
+    if (parsed && parsed.kind === 'circuit') {
+      applyReceivedCircuit(parsed.data);
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        // Ignore history restrictions on non-standard schemes
+      }
+      transferController.showReceivedToast(
+        parsed.data.components.length,
+        parsed.data.wires.length
+      );
+    }
+  } catch (err) {
+    console.warn('[OpenSimu] No se pudo cargar el circuito desde la URL:', err);
+  }
+}
+
+void loadCircuitFromUrlHash();
+window.addEventListener('hashchange', () => {
+  void loadCircuitFromUrlHash();
+});
 
 // ==========================================================================
 // PREFERENCIAS Y OPCIONES (SETTINGS / LOCAL STORAGE)
